@@ -112,19 +112,20 @@ class MyVelos(MyFiles):
             maxhars = order+1
         print(f'[Velo] fitMe order={order} usesinc={usesinc} maxhars={maxhars} '
               f'aperSec={self.c.aperSec} posTrigSec={self.c.posTrigSec} adata={len(self.adata)} rows')
-        if maxhars*self.c.aperSec/self.c.T0 > 0.75:
-            print(f'[Velo] WARNING maxhars*aperSec/T0={maxhars*self.c.aperSec/self.c.T0:.3f} > 0.75: '
-                  f'1/sinc correction > 3.3, mostly amplifies noise')
         if usesinc:
-            for h in range(1, maxhars+1):
-                c_pos = abs(np.cos(np.pi*h*self.c.posTrigSec/self.c.T0))
-                isinc = 1.0/np.sinc(h*self.c.aperSec/self.c.T0)
-                if c_pos < 0.5:
-                    print(f'[Velo] WARNING h={h}: |cos(pi h posTrigSec/T0)|={c_pos:.3g} < 0.5, '
-                          f'position harmonic not de-attenuated (phase only)')
-                if isinc > 3.3:
-                    print(f'[Velo] WARNING h={h}: 1/sinc(h aperSec/T0)={isinc:.3f} > 3.3, '
-                          f'mostly amplifies noise')
+            fitinfo = (order, maxhars, self.c.aperSec, self.c.posTrigSec)
+            if fitinfo != getattr(self, '_lastfitinfo', None):
+                self._lastfitinfo = fitinfo
+                hs = range(1, maxhars+1)
+                skipped = [h for h in hs
+                           if abs(np.cos(np.pi*h*self.c.posTrigSec/self.c.T0)) < k2tools.MINCOS]
+                big = [(h, 1.0/np.sinc(h*self.c.aperSec/self.c.T0)) for h in hs]
+                big = [(h, f) for h, f in big if f > 3.5]
+                print(f'[Velo] sinc correction: maxhars={maxhars}, position harmonics left '
+                      f'uncorrected (phase only): {skipped}')
+                if big:
+                    print('[Velo] WARNING 1/sinc > 3.5 (mostly amplifies noise) for harmonics: '
+                          + ', '.join(f'h={h}: {f:.2f}' for h, f in big))
         self.z0=0
         self.order=order
         self.maxhars=maxhars

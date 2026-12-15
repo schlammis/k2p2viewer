@@ -183,7 +183,10 @@ def deatten(T,tau,Ccof,hars=[1,2,3,4]):
     pha = np.array([ np.exp(-1j*i*np.pi/T*tau) for i in hars])
     return mul*pha*Ccof
 
-def deatten_cos(T,tau,Ccof,hars=[1,2,3,4],mincos=0.5):
+# position harmonics with |cos(pi h tau/T)| < MINCOS get only the phase factor
+MINCOS = 0.4
+
+def deatten_cos(T,tau,Ccof,hars=[1,2,3,4],mincos=MINCOS):
     # harmonics with |cos| < mincos are not recoverable from the two-point mean
     # (zero at h*tau/T = 1/2): apply only the phase factor to them
     cs  = np.array([ np.cos(np.pi*i/T*tau) for i in hars])

@@ -611,7 +611,7 @@ class MainWindow(QMainWindow):
 
         hlayout2.addWidget(QLabel(tr("order")))
         hlayout2.addWidget(self.sbOrder)
-        hlayout2.addWidget(QLabel("maxhars"))
+        hlayout2.addWidget(QLabel(tr("maxhars")))
         hlayout2.addWidget(self.sbMaxHars)
         hlayout2.addWidget(self.cbUseSync)
         hlayout2.addWidget(QLabel(tr('use sinc')))
