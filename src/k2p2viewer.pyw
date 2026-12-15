@@ -261,9 +261,9 @@ class TableLoader(QObject):
             conn.close()
 
 
-def _safeFitMe(order, usesinc):
+def _safeFitMe(order, usesinc, maxhars=None):
     try:
-        kda.myVelos.fitMe(order=order, usesinc=usesinc)
+        kda.myVelos.fitMe(order=order, usesinc=usesinc, maxhars=maxhars)
     except Exception as e:
         print(f'[k2Set] fitMe FAILED: {e}')
         print(traceback.format_exc())
@@ -273,9 +273,10 @@ class Worker(QObject):
     finished = pyqtSignal()
     intReady = pyqtSignal(int,int,int)
 
-    def __init__(self,excl3,order,usesinc,dropfirst=0,ignore_cache=False):
+    def __init__(self,excl3,order,usesinc,dropfirst=0,ignore_cache=False,maxhars=None):
         super().__init__()
         self.order =order
+        self.maxhars = maxhars
         self.excl3=excl3
         self.usesinc = usesinc
         self.dropfirst = dropfirst
@@ -298,7 +299,7 @@ class Worker(QObject):
                 kda.myOns.readGrp(k)
                 kda.myOffs.readGrp(k)
                 if k>=1 and k%Npl==0:
-                    _safeFitMe(self.order,self.usesinc)
+                    _safeFitMe(self.order,self.usesinc,self.maxhars)
                     kda.myOns.aveForce()
                     kda.myOffs.aveForce()
                 if k>=1 and k%Npl==0:
@@ -306,7 +307,7 @@ class Worker(QObject):
                 if k>Npl:
                     self.intReady.emit(1,k+1,maxgrp+1)
             _save_run_cache(cache_path)
-        _safeFitMe(self.order,self.usesinc)
+        _safeFitMe(self.order,self.usesinc,self.maxhars)
         kda.myOns.aveForce()
         kda.myOffs.aveForce()
         kda.calcMass(excl3=self.excl3,dropfirst=self.dropfirst)
@@ -445,6 +446,12 @@ class MainWindow(QMainWindow):
         self.sbOrder.setMinimum(1)
         self.sbOrder.setMaximum(10)
         self.sbOrder.setValue(cfg.fit_order)
+        self.sbMaxHars   = QSpinBox()
+        self.sbMaxHars.setMinimum(0)
+        self.sbMaxHars.setMaximum(20)
+        self.sbMaxHars.setSpecialValueText('auto')
+        self.sbMaxHars.setToolTip('max. harmonics for sinc correction; 0 = auto (order+1)')
+        self.sbMaxHars.setValue(max(0, min(20, cfg.maxhars)))
         self.cbUseSync.setChecked(cfg.use_sinc)
         self.rgDrop.button(max(0, min(2, cfg.drop_n))).setChecked(True)
         self.cbExc3sig.setChecked(True)
@@ -581,6 +588,8 @@ class MainWindow(QMainWindow):
 
         hlayout2.addWidget(QLabel("order"))
         hlayout2.addWidget(self.sbOrder)
+        hlayout2.addWidget(QLabel("maxhars"))
+        hlayout2.addWidget(self.sbMaxHars)
         hlayout2.addWidget(self.cbUseSync)
         hlayout2.addWidget(QLabel('use sinc'))
         hlayout2.addWidget(self.rbDrop0)
@@ -608,8 +617,10 @@ class MainWindow(QMainWindow):
         self.cbShowPpm.clicked.connect(self.plotMass)
         self.tabWidget.tabs.currentChanged.connect(self.replot)
         self.sbOrder.valueChanged.connect(self.recalcvelo)
+        self.sbMaxHars.valueChanged.connect(self.recalcvelo)
         self.sbMass.valueChanged.connect(self.gotmassval)
         self.sbOrder.valueChanged.connect(self._save_ui_settings)
+        self.sbMaxHars.valueChanged.connect(self._save_ui_settings)
         self.cbUseSync.clicked.connect(self._save_ui_settings)
         self.rgDrop.buttonClicked.connect(self._save_ui_settings)
         self.cbForceScan.clicked.connect(self._save_force_scan)
@@ -894,7 +905,8 @@ class MainWindow(QMainWindow):
         AppConfig.save_ui_settings(
             int(self.sbOrder.value()),
             self.cbUseSync.isChecked(),
-            self._dropN())
+            self._dropN(),
+            int(self.sbMaxHars.value()))
 
     def _save_force_scan(self, *_):
         AppConfig.save_force_scan(self.cbForceScan.isChecked())
@@ -1449,10 +1461,14 @@ class MainWindow(QMainWindow):
     def _dropN(self):
         return self.rgDrop.checkedId()
 
+    def _maxHars(self):
+        v = int(self.sbMaxHars.value())
+        return None if v == 0 else v
+
     def recalcvelo(self):
         order = int(self.sbOrder.value() )
         if kda.myVelos.maxGrpMem>0:
-            kda.myVelos.fitMe(order,usesinc=self.cbUseSync.isChecked())
+            kda.myVelos.fitMe(order,usesinc=self.cbUseSync.isChecked(),maxhars=self._maxHars())
             kda.calcMass(excl3=self.cbExc3sig.isChecked(),dropfirst=self._dropN())
             self.replot()
 
@@ -1492,6 +1508,10 @@ class MainWindow(QMainWindow):
         sheet1.write(0,  8, "Temp.")
         sheet1.write(0 , 9, "Press.")
         sheet1.write(0, 10, "Humid.")
+        sheet1.write(0, 13, "Fit order")
+        sheet1.write(0, 14, "maxhars")
+        sheet1.write(0, 15, "AperSec")
+        sheet1.write(0, 16, "PosTrigSec")
 
         sheet1.write(1,  0, "")
         sheet1.write(1,  1, "")
@@ -1504,6 +1524,8 @@ class MainWindow(QMainWindow):
         sheet1.write(1,  8, "degC")
         sheet1.write(1,  9, "mmHg")
         sheet1.write(1, 10, "%rel")
+        sheet1.write(1, 15, "s")
+        sheet1.write(1, 16, "s")
         
         book.save(fifn)
             
@@ -1556,6 +1578,10 @@ class MainWindow(QMainWindow):
             sheet.write(r,11, '{0:6.3f}'.format(press))
             hum = np.mean(kda.myEnv.edata[:,1])
             sheet.write(r,12, '{0:6.2f}'.format(hum))
+        sheet.write(r,13, '{0}'.format(getattr(kda.myVelos,'order','')))
+        sheet.write(r,14, '{0}'.format(getattr(kda.myVelos,'maxhars','')))
+        sheet.write(r,15, '{0}'.format(kda.c.aperSec))
+        sheet.write(r,16, '{0}'.format(kda.c.posTrigSec))
         wb.save(fifn)
     
     def plotReport(self):    
@@ -1743,7 +1769,8 @@ class MainWindow(QMainWindow):
             dropfirst=self._dropN()
 
             self.obj = Worker(excl3,order,usesinc,dropfirst,
-                              ignore_cache=self.cbIgnoreCache.isChecked())  # no parent!
+                              ignore_cache=self.cbIgnoreCache.isChecked(),
+                              maxhars=self._maxHars())  # no parent!
             self.thread = QThread()  # no parent!
             self.obj.intReady.connect(self.readStatus)
             self.obj.moveToThread(self.thread)

@@ -183,6 +183,14 @@ def deatten(T,tau,Ccof,hars=[1,2,3,4]):
     pha = np.array([ np.exp(-1j*i*np.pi/T*tau) for i in hars])
     return mul*pha*Ccof
 
+def deatten_cos(T,tau,Ccof,hars=[1,2,3,4],mincos=0.5):
+    # harmonics with |cos| < mincos are not recoverable from the two-point mean
+    # (zero at h*tau/T = 1/2): apply only the phase factor to them
+    cs  = np.array([ np.cos(np.pi*i/T*tau) for i in hars])
+    mul = np.where(np.abs(cs) >= mincos, 1.0/cs, 1.0)
+    pha = np.array([ np.exp(-1j*i*np.pi/T*tau) for i in hars])
+    return mul*pha*Ccof
+
 def CanadianFitMachine(data,zmin=-2.5,zmax=2.5,order=4,z0=0,retVals=False,zorder=4):
     """
     Impoved version of FitLikeACanadianOrthoMaster. The following changes were made:
@@ -346,7 +354,7 @@ def calcProfile(pars,order,z,zmin=-5,zmax=5,withOffset=False):
 
 def FitLikeACanadianOrthoMasterNew(data,zmin=-2.5,zmax=2.5,\
                                 order=4,z0=0,maxhars=7,\
-                                    f0= 0.5,tau=0.1,mode='raw'):
+                                    f0= 0.5,tau=0.1,mode='raw',tau_pos=None):
     """   
     mode=='raw':  fits the raw data as before:
     mode=='sine': fits a sine to the data and then Canadian fit. harmonics are fit up to ahrmonics, f0 is the frequency of the sine
@@ -390,6 +398,7 @@ def FitLikeACanadianOrthoMasterNew(data,zmin=-2.5,zmax=2.5,\
         G_   = np.array(G)
 
     T0=1.0/f0
+    taup = tau if tau_pos is None else tau_pos
     for s in set(S):
         ix = np.where(S==s)[0]
         pos_off,pos_cof,pos_C2    = csinefit(t[ix],zin[ix],T0,hars=hars)
@@ -399,9 +408,9 @@ def FitLikeACanadianOrthoMasterNew(data,zmin=-2.5,zmax=2.5,\
         vs[ix] = calcsine(t[ix],T0,velo_off,velo_cof,hars=hars)
         Vs[ix] = calcsine(t[ix],T0,volt_off,volt_cof,hars=hars)   
         if mode== 'atten':   
-            apos_cof = deatten(T0,tau,pos_cof,hars=hars)
-            avelo_cof = deatten(T0,tau,velo_cof,hars=hars)
-            avolt_cof = deatten(T0,tau,volt_cof,hars=hars)
+            apos_cof  = deatten_cos(T0,taup,pos_cof,hars=hars)
+            avelo_cof = deatten(T0,taup,velo_cof,hars=hars)
+            avolt_cof = deatten(T0,tau, volt_cof,hars=hars)
             zin_[ix] = calcsine(t[ix],T0,pos_off,apos_cof,hars=hars)
             v_[ix] = calcsine(t[ix],T0,velo_off,avelo_cof,hars=hars)
             V_[ix] = calcsine(t[ix],T0,volt_off,avolt_cof,hars=hars)     

@@ -105,12 +105,29 @@ class MyVelos(MyFiles):
             
         
     
-    def fitMe(self,order=4,usesinc=False):
+    def fitMe(self,order=8,usesinc=True,maxhars=None):
         if self.maxGrpMem<0:
             return
-        print(f'[Velo] fitMe order={order} usesinc={usesinc} adata={len(self.adata)} rows')
+        if maxhars is None:
+            maxhars = order+1
+        print(f'[Velo] fitMe order={order} usesinc={usesinc} maxhars={maxhars} '
+              f'aperSec={self.c.aperSec} posTrigSec={self.c.posTrigSec} adata={len(self.adata)} rows')
+        if maxhars*self.c.aperSec/self.c.T0 > 0.75:
+            print(f'[Velo] WARNING maxhars*aperSec/T0={maxhars*self.c.aperSec/self.c.T0:.3f} > 0.75: '
+                  f'1/sinc correction > 3.3, mostly amplifies noise')
+        if usesinc:
+            for h in range(1, maxhars+1):
+                c_pos = abs(np.cos(np.pi*h*self.c.posTrigSec/self.c.T0))
+                isinc = 1.0/np.sinc(h*self.c.aperSec/self.c.T0)
+                if c_pos < 0.5:
+                    print(f'[Velo] WARNING h={h}: |cos(pi h posTrigSec/T0)|={c_pos:.3g} < 0.5, '
+                          f'position harmonic not de-attenuated (phase only)')
+                if isinc > 3.3:
+                    print(f'[Velo] WARNING h={h}: 1/sinc(h aperSec/T0)={isinc:.3f} > 3.3, '
+                          f'mostly amplifies noise')
         self.z0=0
         self.order=order
+        self.maxhars=maxhars
         self.zmin = np.min(self.adata[:,1])
         self.zmax = np.max(self.adata[:,1])
         self.tmin = np.min(self.adata[:,0])
@@ -126,8 +143,9 @@ class MyVelos(MyFiles):
                 k2tools.FitLikeACanadianOrthoMasterNew(self.adata,\
                             zmin=self.zmin,zmax=self.zmax,\
                                 order=self.order,z0=self.z0,\
-                                maxhars=6,f0=1/self.c.T0,\
-                                tau=self.c.aperSec,mode='atten')
+                                maxhars=maxhars,f0=1/self.c.T0,\
+                                tau=self.c.aperSec,tau_pos=self.c.posTrigSec,\
+                                mode='atten')
         print(f'[Velo] fitMe done C2={self.C2:.4f} NDF={self.NDF} maxgrp_raw={max(self.blfit[:,2]):.0f}')
         self.maxgrp =int(max(self.blfit[:,2]))
         self.cov=[]
@@ -428,6 +446,10 @@ class MyConfig:
             self.mydict['AperSec'] = self.parse(self.config['VelocityMode']['AperSec'],'float')
         except Exception:
             self.mydict['AperSec'] = 0.1
+        try:
+            self.mydict['PosTrigSec'] = self.parse(self.config['VelocityMode']['PosTrigSec'],'float')
+        except Exception:
+            self.mydict['PosTrigSec'] = self.mydict['AperSec']
 
         self.title     = self.mydict['Title']
         self.R         = self.mydict['R']
@@ -438,6 +460,7 @@ class MyConfig:
         self.Vcal      = self.mydict['ZENER']/self.mydict['DVMREAD']     #multiply all V readings with that
         self.T0        = self.mydict['SinePeriodSec']
         self.aperSec   = self.mydict['AperSec']
+        self.posTrigSec = self.mydict['PosTrigSec']
         self.hacconfig = True
     
     def trim(self,inp):
@@ -592,7 +615,9 @@ class k2Set():
         try:
             self.Mass= Mass(self.myVelos,self.myOns,self.myOffs,self.myEnv,\
                             usebl,useg,usedens,covk=self.covk,excl3=excl3,dropfirst=dropfirst)
-            print(f'[k2Set] calcMass done avemass={self.Mass.avemass:.6g}')
+            print(f'[k2Set] calcMass done avemass={self.Mass.avemass:.6g} '
+                  f'order={getattr(self.myVelos,"order",None)} maxhars={getattr(self.myVelos,"maxhars",None)} '
+                  f'aperSec={self.c.aperSec} posTrigSec={self.c.posTrigSec}')
         except Exception as e:
             import traceback
             print(f'[k2Set] calcMass FAILED: {e}')

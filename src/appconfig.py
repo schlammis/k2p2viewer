@@ -24,8 +24,9 @@ class AppConfig:
         self.balance_name = ''
         self.datapath = ''
         self.loglevel = 10
-        self.fit_order = 6
-        self.use_sinc = False
+        self.fit_order = 8
+        self.use_sinc = True
+        self.maxhars = 0
         self.drop_n = 0
         self.ref_mass = 0.0
         self.force_scan = False
@@ -44,10 +45,14 @@ class AppConfig:
             except ValueError:
                 self.loglevel = 10
             try:
-                self.fit_order = int(g.get('fit_order', '6'))
+                self.fit_order = int(g.get('fit_order', '8'))
             except ValueError:
                 pass
-            self.use_sinc = g.get('use_sinc', 'false').lower() == 'true'
+            try:
+                self.maxhars = int(g.get('maxhars', '0'))
+            except ValueError:
+                pass
+            self.use_sinc = g.get('use_sinc', 'true').lower() == 'true'
             try:
                 self.drop_n = int(g.get('drop_n', '0'))
             except ValueError:
@@ -104,12 +109,13 @@ class AppConfig:
             cfg.write(f)
 
     @staticmethod
-    def save_ui_settings(fit_order, use_sinc, drop_n):
+    def save_ui_settings(fit_order, use_sinc, drop_n, maxhars=0):
         cfg = configparser.ConfigParser()
         cfg.read(os.path.abspath(_CONFIG_PATH))
         if 'GENERAL' not in cfg:
             cfg['GENERAL'] = {}
         cfg['GENERAL']['fit_order'] = str(fit_order)
+        cfg['GENERAL']['maxhars']   = str(maxhars)
         cfg['GENERAL']['use_sinc']  = 'true' if use_sinc else 'false'
         cfg['GENERAL']['drop_n']    = str(drop_n)
         with open(os.path.abspath(_CONFIG_PATH), 'w') as f:
